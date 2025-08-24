@@ -4,10 +4,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PlayerDetails } from './player-details';
-import type { MatchStats } from '@/lib/types';
+import type { Match, MatchStats } from '@/lib/types';
 import { Separator } from '@/components/ui/separator';
 
-function calculateAge(birthDate: string) {
+function calculateAge(birthDate: string | null) {
+  if (!birthDate) return 'N/A';
   const today = new Date();
   const birth = new Date(birthDate);
   let age = today.getFullYear() - birth.getFullYear();
@@ -18,9 +19,9 @@ function calculateAge(birthDate: string) {
   return age;
 }
 
-function calculateCareerStats(matches: Awaited<ReturnType<typeof getPlayerMatches>>, playerId: string) {
+function calculateCareerStats(matches: (Omit<Match, 'stats'> & { winnerStats?: MatchStats, loserStats?: MatchStats })[], playerId: string) {
     let wins = 0, losses = 0;
-    const totals: Required<MatchStats> = {
+    const totals: Omit<Required<MatchStats>, 'returnPointsWon' | 'totalPointsWon'> & {returnPointsWon: number, totalPointsWon: number} = {
         aces: 0, doubleFaults: 0, servePoints: 0, firstServesIn: 0,
         firstServePointsWon: 0, secondServePointsWon: 0, breakPointsFaced: 0,
         breakPointsSaved: 0, returnPointsWon: 0, totalPointsWon: 0
@@ -32,8 +33,8 @@ function calculateCareerStats(matches: Awaited<ReturnType<typeof getPlayerMatche
         
         const stats = isWinner ? match.winnerStats : match.loserStats;
         if (stats) {
-            Object.keys(totals).forEach(key => {
-                totals[key as keyof MatchStats] += stats[key as keyof MatchStats] || 0;
+            (Object.keys(totals) as Array<keyof typeof totals>).forEach(key => {
+                totals[key] += stats[key] || 0;
             });
         }
     }
@@ -146,7 +147,7 @@ export default async function PlayerProfilePage({ params }: { params: { playerId
               <CardContent className="space-y-2">
                  <div className="flex justify-between"><span className="text-muted-foreground">Country</span><span>{player.countryCode}</span></div>
                  <Separator />
-                 <div className="flex justify-between"><span className="text-muted-foreground">Birthdate</span><span>{new Date(player.birthDate).toLocaleDateString()} ({age} years)</span></div>
+                 <div className="flex justify-between"><span className="text-muted-foreground">Birthdate</span><span>{player.birthDate ? new Date(player.birthDate).toLocaleDateString() : 'N/A'} ({age} years)</span></div>
                  <Separator />
                  <div className="flex justify-between"><span className="text-muted-foreground">Height</span><span>{player.height} cm</span></div>
                  <Separator />

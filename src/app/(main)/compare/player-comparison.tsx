@@ -1,14 +1,14 @@
 "use client";
 
 import React, { useState, useMemo } from 'react';
-import type { Player, Match } from '@/lib/types';
+import type { Player, Match, MatchStats } from '@/lib/types';
 import { Combobox } from '@/components/combobox';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 type PlayerComparisonProps = {
   players: Player[];
-  matches: Match[];
+  matches: (Omit<Match, 'stats'> & { winnerStats?: MatchStats, loserStats?: MatchStats })[];
 };
 
 type PlayerStats = {
@@ -22,7 +22,7 @@ type PlayerStats = {
   breakPointsSavedPercentage: string;
 };
 
-function calculateStats(playerId: string, allMatches: Match[]): PlayerStats {
+function calculateStats(playerId: string, allMatches: (Omit<Match, 'stats'> & { winnerStats?: MatchStats, loserStats?: MatchStats })[]): PlayerStats {
   const playerMatches = allMatches.filter(m => m.winnerId === playerId || m.loserId === playerId);
   let wins = 0, losses = 0;
   const totals = { aces: 0, doubleFaults: 0, servePoints: 0, firstServesIn: 0, firstServePointsWon: 0, secondServePointsWon: 0, breakPointsFaced: 0, breakPointsSaved: 0 };

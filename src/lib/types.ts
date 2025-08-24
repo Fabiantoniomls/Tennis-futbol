@@ -1,17 +1,16 @@
+// Corresponds to the 'players' collection
 export type Player = {
-  id: string; // Corresponds to player_id
+  id: string; // player_id
   firstName: string;
   lastName: string;
   fullName: string;
-  hand: 'R' | 'L' | 'A';
-  birthDate: string;
-  countryCode: string;
-  height: number; // in cm
-
-  currentRanking: number;
-  currentPoints: number;
-  lastUpdated: string; // timestamp
-
+  hand: 'R' | 'L' | 'A' | null;
+  birthDate: string | null;
+  countryCode: string | null;
+  height: number | null;
+  currentRanking: number | null;
+  currentPoints: number | null;
+  lastUpdated: string | null;
   careerStats: {
     titles: number;
     matchesWon: number;
@@ -24,12 +23,12 @@ export type Player = {
       grass: { wins: number; losses: number; percentage: number };
     };
   };
-
   active: boolean;
   createdAt: string;
   updatedAt: string;
 };
 
+// Represents a single ranking entry, can be a subcollection or its own collection.
 export type Ranking = {
   rankingDate: string;
   rank: number;
@@ -37,12 +36,13 @@ export type Ranking = {
   points: number | null;
 };
 
+// Corresponds to the 'matches' collection
 export type Match = {
   id: string; // auto-generated
   tourneyId: string;
   tourneyName: string;
-  tourneyDate: string;
-  tourneyLevel: 'G' | 'M' | 'A' | 'F' | 'O'; // Grand Slam, Masters, ATP 500/250, Tour Finals, Olympics
+  tourneyDate: string | null;
+  tourneyLevel: 'G' | 'M' | 'A' | 'F' | 'O' | string;
   surface: 'Hard' | 'Clay' | 'Grass' | 'Carpet';
   
   matchNum: number;
@@ -51,10 +51,10 @@ export type Match = {
   winnerName: string;
   loserName: string;
 
-  winnerRank: number;
-  winnerRankPoints: number;
-  loserRank: number;
-  loserRankPoints: number;
+  winnerRank: number | null;
+  winnerRankPoints: number | null;
+  loserRank: number | null;
+  loserRankPoints: number | null;
 
   score: string;
   bestOf: 3 | 5;
@@ -77,23 +77,24 @@ export type Match = {
 export type MatchStats = {
   aces: number;
   doubleFaults: number;
-  servePoints: number; // Not in schema, but present in old types. Let's assume it from `first_serve_total`
-  firstServesIn: number; // Corresponds to first_serve_in
-  firstServePointsWon: number;
-  secondServePointsWon: number;
-  breakPointsFaced: number; // Corresponds to break_points_total
-  breakPointsSaved: number;
-  returnPointsWon: number;
-  totalPointsWon: number;
+  servePoints: number; // Corresponds to w_svpt or l_svpt, represents total serves
+  firstServesIn: number; // Corresponds to w_1stIn, l_1stIn
+  firstServePointsWon: number; // w_1stWon, l_1stWon
+  secondServePointsWon: number; // w_2ndWon, l_2ndWon
+  breakPointsFaced: number; // w_bpFaced, l_bpFaced
+  breakPointsSaved: number; // w_bpSaved, l_bpSaved
+  returnPointsWon: number; // Needs calculation
+  totalPointsWon: number; // Needs calculation
 };
 
+// Corresponds to the 'tournaments' collection
 export type Tournament = {
     tourneyId: string;
     name: string;
     location: string;
     country: string;
     date: string;
-    level: 'G' | 'M' | 'A' | 'F' | 'O';
+    level: 'G' | 'M' | 'A' | 'F' | 'O' | string;
     surface: 'Hard' | 'Clay' | 'Grass' | 'Carpet';
     drawSize: number;
     prizeMoney: number;
@@ -108,6 +109,7 @@ export type Tournament = {
     weekOfYear: number;
 };
 
+// Corresponds to the 'predictions' collection
 export type Prediction = {
     id: string; // auto-generated
     matchId: string;
@@ -141,6 +143,7 @@ export type Prediction = {
     updatedAt: string;
 };
 
+// Corresponds to the 'user_subscriptions' collection
 export type UserSubscription = {
     userId: string;
     email: string;

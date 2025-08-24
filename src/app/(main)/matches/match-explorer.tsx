@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useTransition, useMemo } from 'react';
-import type { Match, Player } from '@/lib/types';
+import type { Match, Player, MatchStats } from '@/lib/types';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -11,13 +11,15 @@ import { LoaderCircle, Sparkles } from 'lucide-react';
 import { Combobox } from '@/components/combobox';
 import { Input } from '@/components/ui/input';
 
+type MatchWithPlayers = (Omit<Match, 'stats'> & { winnerStats?: MatchStats, loserStats?: MatchStats, winner: Player | undefined; loser: Player | undefined });
+
 type MatchExplorerProps = {
-  initialMatches: (Match & { winner: Player | undefined; loser: Player | undefined })[];
+  initialMatches: MatchWithPlayers[];
   players: Player[];
 };
 
 export function MatchExplorer({ initialMatches, players }: MatchExplorerProps) {
-  const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
+  const [selectedMatch, setSelectedMatch] = useState<MatchWithPlayers | null>(null);
   const [analysis, setAnalysis] = useState<AnalyzeMatchOutput | null>(null);
   const [isPending, startTransition] = useTransition();
   const { toast } = useToast();
@@ -29,37 +31,35 @@ export function MatchExplorer({ initialMatches, players }: MatchExplorerProps) {
 
   const filteredMatches = useMemo(() => {
     return initialMatches.filter(match => {
-      const yearMatch = yearFilter ? new Date(match.tourneyDate).getFullYear().toString() === yearFilter : true;
+      const yearMatch = yearFilter ? new Date(match.tourneyDate!).getFullYear().toString() === yearFilter : true;
       const playerInvolved = playerFilter ? match.winnerId === playerFilter || match.loserId === playerFilter : true;
       return yearMatch && playerInvolved;
     });
   }, [initialMatches, yearFilter, playerFilter]);
 
-  const handleAnalysis = (match: Match) => {
+  const handleAnalysis = (match: MatchWithPlayers) => {
     setSelectedMatch(match);
     setAnalysis(null);
     startTransition(async () => {
-      const winner = players.find(p => p.id === match.winnerId);
-      const loser = players.find(p => p.id === match.loserId);
-      if (!winner || !loser) {
+      if (!match.winner || !match.loser) {
         toast({ variant: 'destructive', title: 'Error', description: 'Player data not found.' });
         return;
       }
       
       const matchDetails = `
-        Tournament: ${match.tourneyName}, ${new Date(match.tourneyDate).getFullYear()}
+        Tournament: ${match.tourneyName}, ${new Date(match.tourneyDate!).getFullYear()}
         Round: ${match.round}
         Surface: ${match.surface}
         Score: ${match.score}
-        Winner: ${winner.firstName} ${winner.lastName}
-        Loser: ${loser.firstName} ${loser.lastName}
+        Winner: ${match.winnerName}
+        Loser: ${match.loserName}
       `;
 
       try {
         const result = await analyzeMatch({
           player1Id: match.winnerId,
           player2Id: match.loserId,
-          matchDate: match.tourneyDate,
+          matchDate: match.tourneyDate!,
           matchDetails,
         });
         setAnalysis(result);
@@ -104,7 +104,7 @@ export function MatchExplorer({ initialMatches, players }: MatchExplorerProps) {
               <TableRow key={match.id}>
                 <TableCell>
                   <div className="font-medium">{match.tourneyName}</div>
-                  <div className="text-sm text-muted-foreground">{new Date(match.tourneyDate).getFullYear()} - {match.surface}</div>
+                  <div className="text-sm text-muted-foreground">{match.tourneyDate ? new Date(match.tourneyDate).getFullYear() : ''} - {match.surface}</div>
                 </TableCell>
                 <TableCell>{match.winner?.firstName} {match.winner?.lastName}</TableCell>
                 <TableCell>{match.loser?.firstName} {match.loser?.lastName}</TableCell>
