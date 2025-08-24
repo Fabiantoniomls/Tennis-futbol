@@ -12,7 +12,7 @@ import path from 'path';
 // CONFIGURACIÓN
 const DATA_PATH = './data/tennis_atp-master/'; // Ruta a tu carpeta descomprimida
 const BATCH_SIZE = 500; // Firebase batch limit
-const YEARS_TO_PROCESS = [2022, 2023, 2024]; // Empezar con años recientes
+const YEARS_TO_PROCESS = [2024, 2023, 2022]; // Empezar con años recientes
 
 class ATPDataMigration {
   private db: admin.firestore.Firestore;
@@ -53,25 +53,25 @@ class ATPDataMigration {
         .pipe(csv())
         .on('data', (row) => {
           const player = {
-            player_id: row.player_id,
-            first_name: row.name_first || '',
-            last_name: row.name_last || '',
-            full_name: `${row.name_first || ''} ${row.name_last || ''}`.trim(),
+            id: row.player_id,
+            firstName: row.name_first || '',
+            lastName: row.name_last || '',
+            fullName: `${row.name_first || ''} ${row.name_last || ''}`.trim(),
             hand: row.hand || null,
-            birth_date: this.parseDate(row.birth_date),
-            country_code: row.ioc || null,
+            birthDate: this.parseDate(row.birth_date),
+            countryCode: row.ioc || null,
             height: row.height ? parseInt(row.height) : null,
             
             // Inicializar stats (se calculará después)
-            current_ranking: null,
-            current_points: null,
-            last_updated: null,
-            career_stats: {
+            currentRanking: null,
+            currentPoints: null,
+            lastUpdated: null,
+            careerStats: {
               titles: 0,
-              matches_won: 0,
-              matches_lost: 0,
-              win_percentage: 0,
-              prize_money: 0,
+              matchesWon: 0,
+              matchesLost: 0,
+              winPercentage: 0,
+              prizeMoney: 0, // No disponible en los datos base
               surfaces: {
                 hard: { wins: 0, losses: 0, percentage: 0 },
                 clay: { wins: 0, losses: 0, percentage: 0 },
@@ -80,8 +80,8 @@ class ATPDataMigration {
             },
             
             active: true, // Asumimos activo, se puede refinar después
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString()
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
           };
           
           players.push(player);
@@ -89,7 +89,7 @@ class ATPDataMigration {
         })
         .on('end', async () => {
           console.log(`Found ${players.length} players`);
-          await this.batchWriteToFirestore('players', players, 'player_id');
+          await this.batchWriteToFirestore('players', players, 'id');
           this.processed.players = players.length;
           resolve();
         })
@@ -103,56 +103,73 @@ class ATPDataMigration {
     
     const rankingFile = path.join(DATA_PATH, 'atp_rankings_current.csv');
      if (!fs.existsSync(rankingFile)) {
-      console.log(`⚠️ Archivo ${rankingFile} no existe, usando atp_rankings_20s.csv en su lugar.`);
-      // Fallback a otro archivo si el de rankings actuales no está
-      return this.processRankingsFromFile('atp_rankings_20s.csv');
+      console.log(`⚠️ Archivo ${rankingFile} no existe, usando el archivo de rankings más reciente disponible.`);
+      const recentRankingFile = this.getMostRecentRankingFile();
+      if(recentRankingFile) {
+        return this.processRankingsFromFile(recentRankingFile, true);
+      } else {
+        console.error('❌ No se encontraron archivos de rankings para procesar.');
+        return;
+      }
     }
 
+    return this.processRankingsFromFile('atp_rankings_current.csv', true);
+  }
+
+  getMostRecentRankingFile(): string | null {
+    const files = fs.readdirSync(DATA_PATH);
+    const rankingFiles = files.filter(f => f.startsWith('atp_rankings_') && f.endsWith('.csv'));
+    rankingFiles.sort().reverse(); // Ordena para que el más reciente (ej. 'atp_rankings_20s.csv') quede primero
+    return rankingFiles.length > 0 ? rankingFiles[0] : null;
+  }
+  
+  async processRankingsFromFile(fileName: string, updatePlayerInfo: boolean) {
+    console.log(`🏆 Procesando rankings desde ${fileName}...`);
+    const rankingFile = path.join(DATA_PATH, fileName);
+  
     return new Promise<void>((resolve, reject) => {
       const rankings: any[] = [];
+      const rankingUpdates: Promise<any>[] = [];
       
       fs.createReadStream(rankingFile)
         .pipe(csv())
         .on('data', (row) => {
-          if (this.players.has(row.player_id)) { // Ajustado a player_id
-            rankings.push({
-              player_id: row.player_id,
-              ranking: parseInt(row.rank_number), // Ajustado a rank_number
-              points: parseInt(row.rank_points) || 0, // Ajustado a rank_points
-              date: this.parseDate(row.ranking_date)
-            });
+          if (this.players.has(row.player_id)) {
+            const rankingData = {
+              rankingDate: this.parseDate(row.ranking_date),
+              rank: parseInt(row.rank),
+              playerId: row.player_id,
+              points: parseInt(row.points) || 0
+            };
+            rankings.push(rankingData);
+
+            if(updatePlayerInfo){
+              const playerDoc = this.db.collection('players').doc(rankingData.playerId);
+              rankingUpdates.push(playerDoc.update({
+                currentRanking: rankingData.rank,
+                currentPoints: rankingData.points,
+                lastUpdated: rankingData.rankingDate,
+                updatedAt: new Date().toISOString()
+              }));
+            }
           }
         })
         .on('end', async () => {
-          console.log(`Found ${rankings.length} current rankings`);
+          console.log(`Found ${rankings.length} rankings in ${fileName}`);
           
-          // Actualizar jugadores con ranking actual
-          for (const ranking of rankings) {
-            const playerDoc = this.db.collection('players').doc(ranking.player_id);
-            await playerDoc.update({
-              current_ranking: ranking.ranking,
-              current_points: ranking.points,
-              last_updated: ranking.date,
-              updated_at: new Date().toISOString()
-            });
+          if (updatePlayerInfo) {
+            await Promise.all(rankingUpdates);
+            console.log(`Updated current ranking info for ${rankingUpdates.length} players.`);
           }
-          
-          this.processed.rankings = rankings.length;
+
+          // Aquí podrías guardar los rankings históricos si tuvieras una collection 'rankings'
+          // await this.batchWriteToFirestore('rankings', rankings);
+
+          this.processed.rankings += rankings.length;
           resolve();
         })
         .on('error', reject);
     });
-  }
-
-  async processRankingsFromFile(fileName: string) {
-    console.log(`🏆 Procesando rankings desde ${fileName}...`);
-    const rankingFile = path.join(DATA_PATH, fileName);
-    if (!fs.existsSync(rankingFile)) {
-        console.log(`⚠️ Archivo ${rankingFile} no existe, saltando...`);
-        return;
-    }
-  
-    // Lógica para procesar rankings de un archivo específico y actualizar el 'current_ranking' del jugador
   }
 
 
@@ -179,28 +196,28 @@ class ATPDataMigration {
 
           const match = {
             // Identificación
-            tourney_id: row.tourney_id,
-            tourney_name: row.tourney_name,
-            tourney_date: this.parseDate(row.tourney_date),
-            tourney_level: row.tourney_level,
+            tourneyId: row.tourney_id,
+            tourneyName: row.tourney_name,
+            tourneyDate: this.parseDate(row.tourney_date),
+            tourneyLevel: row.tourney_level,
             surface: this.normalizeSurface(row.surface),
             
             // Match info
-            match_num: parseInt(row.match_num) || 0,
-            winner_id: row.winner_id,
-            loser_id: row.loser_id,
-            winner_name: this.players.get(row.winner_id)?.full_name || '',
-            loser_name: this.players.get(row.loser_id)?.full_name || '',
+            matchNum: parseInt(row.match_num) || 0,
+            winnerId: row.winner_id,
+            loserId: row.loser_id,
+            winnerName: this.players.get(row.winner_id)?.fullName || '',
+            loserName: this.players.get(row.loser_id)?.fullName || '',
             
             // Rankings
-            winner_rank: row.winner_rank ? parseInt(row.winner_rank) : null,
-            winner_rank_points: row.winner_rank_points ? parseInt(row.winner_rank_points) : null,
-            loser_rank: row.loser_rank ? parseInt(row.loser_rank) : null,
-            loser_rank_points: row.loser_rank_points ? parseInt(row.loser_rank_points) : null,
+            winnerRank: row.winner_rank ? parseInt(row.winner_rank) : null,
+            winnerRankPoints: row.winner_rank_points ? parseInt(row.winner_rank_points) : null,
+            loserRank: row.loser_rank ? parseInt(row.loser_rank) : null,
+            loserRankPoints: row.loser_rank_points ? parseInt(row.loser_rank_points) : null,
             
             // Resultado
             score: row.score || '',
-            best_of: row.best_of ? parseInt(row.best_of) : 3,
+            bestOf: row.best_of ? parseInt(row.best_of) : 3,
             round: row.round || '',
             minutes: row.minutes ? parseInt(row.minutes) : null,
             
@@ -209,12 +226,12 @@ class ATPDataMigration {
             
             // Análisis
             upset: this.isUpset(row.winner_rank, row.loser_rank),
-            ranking_diff: this.getRankingDiff(row.winner_rank, row.loser_rank),
-            points_diff: this.getPointsDiff(row.winner_rank_points, row.loser_rank_points),
+            rankingDiff: this.getRankingDiff(row.winner_rank, row.loser_rank),
+            pointsDiff: this.getPointsDiff(row.winner_rank_points, row.loser_rank_points),
             
             // Metadatos
-            created_at: new Date().toISOString(),
-            indexed_at: new Date().toISOString()
+            createdAt: new Date().toISOString(),
+            indexedAt: new Date().toISOString()
           };
           
           matches.push(match);
@@ -250,43 +267,32 @@ class ATPDataMigration {
   }
 
   parseMatchStats(row: any) {
-    // Solo incluir si hay stats disponibles
     if (!row.w_ace && !row.l_ace) return null;
     
-    const w_svpt = parseInt(row.w_svpt) || 0;
-    const w_1stIn = parseInt(row.w_1stIn) || 0;
-    const w_1stWon = parseInt(row.w_1stWon) || 0;
-    const w_2ndWon = parseInt(row.w_2ndWon) || 0;
-    
-    const l_svpt = parseInt(row.l_svpt) || 0;
-    const l_1stIn = parseInt(row.l_1stIn) || 0;
-    const l_1stWon = parseInt(row.l_1stWon) || 0;
-    const l_2ndWon = parseInt(row.l_2ndWon) || 0;
-
     return {
       winner: {
         aces: parseInt(row.w_ace) || 0,
-        double_faults: parseInt(row.w_df) || 0,
-        serve_points: w_svpt,
-        first_serves_in: w_1stIn,
-        first_serve_points_won: w_1stWon,
-        second_serve_points_won: w_2ndWon,
-        break_points_saved: parseInt(row.w_bpSaved) || 0,
-        break_points_faced: parseInt(row.w_bpFaced) || 0,
-        return_points_won: 0, // Placeholder
-        total_points_won: w_1stWon + w_2ndWon, // Simplified
+        doubleFaults: parseInt(row.w_df) || 0,
+        servePoints: parseInt(row.w_svpt) || 0,
+        firstServesIn: parseInt(row.w_1stIn) || 0,
+        firstServePointsWon: parseInt(row.w_1stWon) || 0,
+        secondServePointsWon: parseInt(row.w_2ndWon) || 0,
+        breakPointsSaved: parseInt(row.w_bpSaved) || 0,
+        breakPointsFaced: parseInt(row.w_bpFaced) || 0,
+        returnPointsWon: 0, 
+        totalPointsWon: 0
       },
       loser: {
         aces: parseInt(row.l_ace) || 0,
-        double_faults: parseInt(row.l_df) || 0,
-        serve_points: l_svpt,
-        first_serves_in: l_1stIn,
-        first_serve_points_won: l_1stWon,
-        second_serve_points_won: l_2ndWon,
-        break_points_saved: parseInt(row.l_bpSaved) || 0,
-        break_points_faced: parseInt(row.l_bpFaced) || 0,
-        return_points_won: 0, // Placeholder
-        total_points_won: l_1stWon + l_2ndWon, // Simplified
+        doubleFaults: parseInt(row.l_df) || 0,
+        servePoints: parseInt(row.l_svpt) || 0,
+        firstServesIn: parseInt(row.l_1stIn) || 0,
+        firstServePointsWon: parseInt(row.l_1stWon) || 0,
+        secondServePointsWon: parseInt(row.l_2ndWon) || 0,
+        breakPointsSaved: parseInt(row.l_bpSaved) || 0,
+        breakPointsFaced: parseInt(row.l_bpFaced) || 0,
+        returnPointsWon: 0,
+        totalPointsWon: 0
       }
     };
   }
@@ -311,6 +317,10 @@ class ATPDataMigration {
 
   // Batch write a Firestore
   async batchWriteToFirestore(collection: string, data: any[], idField: string | null = null) {
+    if (data.length === 0) {
+      console.log(`No data to write for ${collection}.`);
+      return;
+    }
     const chunks = this.chunkArray(data, BATCH_SIZE);
     
     for (let i = 0; i < chunks.length; i++) {
@@ -360,7 +370,7 @@ class ATPDataMigration {
       console.log(`📊 Jugadores procesados: ${this.processed.players}`);
       console.log(`🏆 Rankings procesados: ${this.processed.rankings}`);
       console.log(`🎾 Partidos procesados: ${this.processed.matches}`);
-      console.log(`⏱️ Tiempo total: ${duration}s`);
+      console.log(`⏱️ Tiempo total: ${duration.toFixed(2)}s`);
       
     } catch (error) {
       console.error('❌ Error en migración:', error);
